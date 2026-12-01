@@ -24,7 +24,7 @@ See the [documentation](https://spatie.be/docs/laravel-webhook-client-rust/v1/in
 ## Installation
 
 ```sh
-cargo add spatie-laravel-webhook-client
+cargo add spatie-laravel-webhook-client --features database-sqlite
 ```
 
 ## Testing

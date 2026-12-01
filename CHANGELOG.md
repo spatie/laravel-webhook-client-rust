@@ -2,6 +2,13 @@
 
 All notable changes to `spatie-laravel-webhook-client` will be documented in this file.
 
+## 0.2.0 - 2026-12-01
+
+- Make database drivers opt-in. Enable a `database-*` feature here or on your application's Laravel dependency when upgrading.
+- Use Laravel's clock for stored timestamps, dispatch exception updates and pruning, preserving the existing UTC microsecond format.
+- Watch the migration directory for additions and renames during development.
+- Use native isolated test applications and cover frozen-clock retention boundaries and queued processing.
+
 ## 0.1.0 - 2026-12-01
 
 - Receive signed webhooks with customizable validators, async profiles and responses.

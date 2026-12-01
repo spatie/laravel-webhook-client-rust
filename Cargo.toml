@@ -1,6 +1,6 @@
 [package]
 name = "spatie-laravel-webhook-client"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.99"
 authors = ["Freek Van der Herten <freek@spatie.be>"]
@@ -27,16 +27,16 @@ hmac = "0.12"
 sha2 = "0.10"
 hex = "0.4"
 base64 = "0.22"
-chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4", features = ["derive"] }
 
 [features]
-default = ["database-sqlite"]
+default = []
 database-sqlite = ["laravel/database-sqlite"]
 database-postgres = ["laravel/database-postgres"]
 database-mysql = ["laravel/database-mysql"]
 
 [dev-dependencies]
+laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-sqlite"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 axum = { version = "0.8", default-features = false }
 http = "1"
