@@ -2,9 +2,8 @@
 use async_trait::async_trait;
 use axum::body::Body;
 use laravel::{
-    Application,
-    config::{Env, database::ConnectionConfig},
-    db,
+    Application, db,
+    foundation::ApplicationBuilder,
     http::{Json, Request, Response},
     testing::MakesConsoleRequests,
 };
@@ -12,9 +11,14 @@ use serde_json::{Value, json};
 use spatie_laravel_webhook_client::*;
 use std::sync::{Arc, Mutex};
 
-fn app() -> Application {
+fn configure() -> ApplicationBuilder {
     Application::configure()
-        .replace_env(Env::default())
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_env(
+            "DATABASE_URL",
+            "sqlite:////laravel-testing/memory?mode=memory&cache=private",
+        )
+        .refresh_database()
         .with_providers(|providers| {
             providers.add(service_provider());
         })
@@ -23,15 +27,11 @@ fn app() -> Application {
                 "webhooks",
                 laravel::config::queue::ConnectionConfig::Discard,
             );
-            config.database.default = "test".into();
-            let mut connection = ConnectionConfig::new("sqlite::memory:");
-            connection.max_connections = 1;
-            config
-                .database
-                .connections
-                .insert("test".into(), connection);
         })
-        .create()
+}
+
+fn app() -> Application {
+    configure().create()
 }
 
 fn request(body: &str, signature: Option<&str>) -> Request {
@@ -61,9 +61,6 @@ impl ProcessWebhookJob<WebhookCall> for Collect {
 #[tokio::test]
 async fn persists_selected_headers_payload_attachments_and_dispatches() {
     let app = app();
-    app.command("migrate --force --no-interaction")
-        .await
-        .assert_successful();
     app.scope(async || {
         let mut config = WebhookConfig::new("payments", "secret");
         config.store_headers = StoreHeaders::Only(vec!["X-EVENT".into()]);
@@ -87,7 +84,8 @@ async fn persists_selected_headers_payload_attachments_and_dispatches() {
             .await
             .unwrap();
         assert_eq!(response.into_http().status(), 200);
-        let call = WebhookCall::find(1).await.unwrap().unwrap();
+        let id = jobs.0.lock().unwrap()[0].id;
+        let call = WebhookCall::find(id).await.unwrap().unwrap();
         assert_eq!(call.name, "payments");
         assert_eq!(call.url, "https://example.com/hooks?source=payments");
         assert_eq!(
@@ -106,9 +104,6 @@ async fn persists_selected_headers_payload_attachments_and_dispatches() {
 #[tokio::test]
 async fn invalid_signatures_emit_event_without_storing_or_dispatching() {
     let app = app();
-    app.command("migrate --force --no-interaction")
-        .await
-        .assert_successful();
     app.scope(async || {
         let events = laravel::event::fake().only::<InvalidWebhookSignatureEvent>();
         let jobs = Collect::default();
@@ -152,9 +147,6 @@ impl RespondsToWebhook for Accepted {
 #[tokio::test]
 async fn async_profile_can_skip_storage_and_use_custom_response() {
     let app = app();
-    app.command("migrate --force --no-interaction")
-        .await
-        .assert_successful();
     app.scope(async || {
         let mut config = WebhookConfig::new("payments", "secret");
         config.webhook_profile = Arc::new(Ignore);
@@ -184,9 +176,6 @@ impl ProcessWebhookJob<WebhookCall> for Fail {
 #[tokio::test]
 async fn dispatch_failure_is_persisted_and_successful_retry_clears_it() {
     let app = app();
-    app.command("migrate --force --no-interaction")
-        .await
-        .assert_successful();
     app.scope(async || {
         let config = WebhookConfig::new("payments", "secret");
         let processor = WebhookProcessor::new(config.clone(), DatabaseWebhookCallModel, Fail);
@@ -199,7 +188,11 @@ async fn dispatch_failure_is_persisted_and_successful_retry_clears_it() {
                 .await
                 .is_err()
         );
-        let mut call = WebhookCall::find(1).await.unwrap().unwrap();
+        let mut call = db::table("webhook_calls")
+            .first::<WebhookCall>()
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(
             call.exception.as_ref().unwrap()["message"],
             "queue unavailable"
@@ -209,7 +202,7 @@ async fn dispatch_failure_is_persisted_and_successful_retry_clears_it() {
             .await
             .unwrap();
         assert!(
-            WebhookCall::find(1)
+            WebhookCall::find(call.id)
                 .await
                 .unwrap()
                 .unwrap()
@@ -286,6 +279,62 @@ impl NativeJob {
     async fn handle(self) {}
 }
 
+#[laravel::test(app = app)]
+async fn stored_times_updates_and_retention_follow_the_application_clock(app: Application) {
+    let queue = laravel::queue::fake();
+    app.travel_to(
+        "2001-02-03T04:05:06.123456Z"
+            .parse::<laravel::time::Timestamp>()
+            .unwrap(),
+    );
+    let processor = WebhookProcessor::new(
+        WebhookConfig::new("payments", "secret"),
+        DatabaseWebhookCallModel,
+        QueuedJob::new(|call: WebhookCall| NativeJob { id: call.id }),
+    );
+    let response = processor
+        .process(request(
+            "{}",
+            Some("77325902caca812dc259733aacd046b73817372c777b8d95b402647474516e13"),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.into_http().status(), 200);
+    let id = queue.pushed::<NativeJob>()[0].id;
+    let mut call = WebhookCall::find(id).await.unwrap().unwrap();
+    assert_eq!(call.created_at, "2001-02-03 04:05:06.123456");
+    assert_eq!(call.updated_at, call.created_at);
+
+    app.travel_to(
+        "2001-02-04T05:06:07.654321Z"
+            .parse::<laravel::time::Timestamp>()
+            .unwrap(),
+    );
+    DatabaseWebhookCallModel
+        .save_exception(&mut call, Some(json!({"message":"retry"})))
+        .await
+        .unwrap();
+    let stored = WebhookCall::find(id).await.unwrap().unwrap();
+    assert_eq!(stored.created_at, "2001-02-03 04:05:06.123456");
+    assert_eq!(stored.updated_at, "2001-02-04 05:06:07.654321");
+    assert_eq!(stored.exception, Some(json!({"message":"retry"})));
+
+    app.travel_to(
+        "2001-03-05T04:05:06.123456Z"
+            .parse::<laravel::time::Timestamp>()
+            .unwrap(),
+    );
+    assert_eq!(WebhookCall::prune(None).await.unwrap(), 0);
+    assert_eq!(WebhookCall::prune(Some(30)).await.unwrap(), 0);
+    app.travel_to(
+        "2001-03-05T04:05:06.123457Z"
+            .parse::<laravel::time::Timestamp>()
+            .unwrap(),
+    );
+    assert_eq!(WebhookCall::prune(Some(30)).await.unwrap(), 1);
+    assert!(WebhookCall::find(id).await.unwrap().is_none());
+}
+
 #[tokio::test]
 async fn dispatches_native_job_with_selected_queue_and_connection() {
     app()
@@ -307,9 +356,6 @@ async fn dispatches_native_job_with_selected_queue_and_connection() {
 #[tokio::test]
 async fn pruning_respects_retention_and_can_be_disabled() {
     let app = app();
-    app.command("migrate --force --no-interaction")
-        .await
-        .assert_successful();
     app.scope(async || {
         let mut request = request("{}", None);
         request.load_input().await.unwrap();

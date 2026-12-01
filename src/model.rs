@@ -48,8 +48,11 @@ impl WebhookCall {
         let Some(days) = delete_after_days else {
             return Ok(0);
         };
-        let cutoff = (chrono::Utc::now() - chrono::Duration::days(i64::from(days)))
-            .format("%Y-%m-%d %H:%M:%S%.6f")
+        let cutoff = laravel::now()
+            .timestamp()
+            .checked_sub(std::time::Duration::from_secs(u64::from(days) * 86_400))
+            .map_err(|error| Error::Custom(Box::new(error)))?
+            .strftime("%Y-%m-%d %H:%M:%S%.6f")
             .to_string();
         Ok(db::table("webhook_calls")
             .filter(db::col("created_at").lt(cutoff))
@@ -113,9 +116,7 @@ impl WebhookCallModel for DatabaseWebhookCallModel {
         let payload: Value = request.parse()?;
         let attachments =
             (config.store_attachments && !attachments.is_empty()).then(|| attachments.to_vec());
-        let now = chrono::Utc::now()
-            .format("%Y-%m-%d %H:%M:%S%.6f")
-            .to_string();
+        let now = laravel::now().strftime("%Y-%m-%d %H:%M:%S%.6f").to_string();
         let id = db::table("webhook_calls").insert_get_id(db::values! {
             name: config.name.clone(), url: request.full_url(),
             headers: db::Json(&headers), payload: db::Json(&payload), attachments: db::Json(&attachments),
@@ -138,9 +139,7 @@ impl WebhookCallModel for DatabaseWebhookCallModel {
         call: &mut WebhookCall,
         exception: Option<Value>,
     ) -> Result<(), Error> {
-        let now = chrono::Utc::now()
-            .format("%Y-%m-%d %H:%M:%S%.6f")
-            .to_string();
+        let now = laravel::now().strftime("%Y-%m-%d %H:%M:%S%.6f").to_string();
         db::table("webhook_calls")
             .filter(db::col("id").eq(call.id))
             .update(db::values! {
