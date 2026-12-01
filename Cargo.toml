@@ -16,6 +16,9 @@ include = ["/src/", "/database/", "/tests/*.rs", "/build.rs", "/docs/", "/README
 [lib]
 name = "spatie_laravel_webhook_client"
 
+[package.metadata.docs.rs]
+features = ["database-sqlite"]
+
 [dependencies]
 laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false }
 spatie-laravel-package-tools = { version = "0.1.0", features = ["database"] }
