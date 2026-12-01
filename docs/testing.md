@@ -27,7 +27,10 @@ use spatie_laravel_webhook_client::service_provider;
 fn configure() -> ApplicationBuilder {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
-        .with_env("DATABASE_URL", "sqlite::memory:")
+        .with_env(
+            "DATABASE_URL",
+            "sqlite:////laravel-testing/memory?mode=memory&cache=private",
+        )
         .refresh_database()
         .with_providers(|providers| { providers.add(service_provider()); })
 }
@@ -37,6 +40,8 @@ fn create() -> Application { configure().create() }
 ```
 
 Use `#[laravel::test(app = create)]` for tests that take an `Application`. Migrations run when the application boots, so do not run `migrate` in each test. Keep SQLite in the package's dev-dependencies rather than enabling it for every consumer.
+
+The URL above uses a private, memory-only database. Its absolute forward-slash name avoids Laravel Rust 0.1.0 prepending a Windows drive path before SQLx inspects the URL during refresh. `mode=memory` prevents filesystem access and `cache=private` keeps test applications isolated.
 
 Webhook storage, exception updates and retention use `laravel::now()`. Freeze a non-current date with `app.travel_to(timestamp)`, then assert the stored `YYYY-MM-DD HH:MM:SS.ffffff` UTC values. Pruning keeps a call exactly at the retention cutoff and deletes it only once it is older. Use `queue::fake()` while processing a signed request to assert your native job receives the persisted call.
 

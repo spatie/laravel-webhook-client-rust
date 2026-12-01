@@ -14,7 +14,10 @@ use std::sync::{Arc, Mutex};
 fn configure() -> ApplicationBuilder {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
-        .with_env("DATABASE_URL", "sqlite::memory:")
+        .with_env(
+            "DATABASE_URL",
+            "sqlite:////laravel-testing/memory?mode=memory&cache=private",
+        )
         .refresh_database()
         .with_providers(|providers| {
             providers.add(service_provider());
