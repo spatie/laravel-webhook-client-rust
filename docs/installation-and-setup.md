@@ -9,7 +9,7 @@ Requires Rust 1.99 or newer and Laravel Rust 0.1.0. No database driver is enable
 cargo add spatie-laravel-webhook-client --features database-sqlite
 ```
 
-When upgrading from 0.1, explicitly select a driver if your application previously relied on this package's SQLite default. Stored timestamps, payloads and attachments keep their existing formats; no database migration is needed for the upgrade.
+When upgrading from 0.1.0 to 0.1.1, explicitly select a driver if your application previously relied on this package's SQLite default. Stored timestamps, payloads and attachments keep their existing formats; no database migration is needed for the upgrade.
 
 ## Configuring the package
 
