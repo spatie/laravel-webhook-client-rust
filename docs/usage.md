@@ -67,7 +67,7 @@ Call `processor.process(request).await` inside your application scope. For retry
 
 ## Deleting models
 
-Run `WebhookCall::prune(Some(30)).await` to delete calls strictly older than 30 days. Pass `None` to disable pruning. The package's pruning command reads `Config::delete_after_days`; schedule it through Laravel's scheduler. See [customizing the package](customizing-the-package.md) for alternate models.
+Run `WebhookCall::prune(Some(30)).await` to delete calls strictly older than 30 days. Pass `None` to disable pruning. The `webhook-client:prune` command reads `Config::delete_after_days`; schedule it through Laravel's scheduler. See [customizing the package](customizing-the-package.md) for alternate models.
 
 ## Making outgoing HTTP calls
 

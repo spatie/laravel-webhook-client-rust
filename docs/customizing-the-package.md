@@ -24,7 +24,7 @@ config.signature_validator = std::sync::Arc::new(MyValidator);
 
 ## Creating your own webhook profile
 
-Implement `WebhookProfile::should_process(&self, &Request) -> Result<bool, Error>`. A profile can read the payload with `request.json` or `request.parse` and decide which event types to process. Assign it to `config.webhook_profile`. Authenticate in the signature validator; the profile decides whether to do work after authentication.
+Implement the async `WebhookProfile::should_process(&self, &Request) -> Result<bool, Error>` method using `#[async_trait::async_trait]`. A profile can query the database, read the payload with `request.json` or `request.parse`, and decide which event types to process. Assign it to `config.webhook_profile`. Authenticate in the signature validator; the profile decides whether to do work after authentication.
 
 ## Creating your own webhook response
 
@@ -44,6 +44,6 @@ The default `DatabaseWebhookCallModel` uses Laravel's database connection and qu
 
 ## Creating your own ProcessWebhookJob
 
-Implement the async `ProcessWebhookJob<YourCall>` trait with `async_trait`, or wrap a function that creates your native Laravel job in `QueuedJob`. The trait's `dispatch` method enqueues work; it is not a replacement worker loop. Your job controls business logic, retry limits, timeouts, middleware, connection and queue selection. A dispatcher can call the native pending dispatch builder to select a connection or queue.
+Implement the async `ProcessWebhookJob<YourCall>` trait with `async_trait`, or wrap a function that creates your native Laravel job in `QueuedJob::new`. The trait's `dispatch` method enqueues work; it is not a replacement worker loop. Your job controls business logic, retry limits, timeouts and middleware. Use `.on_connection("webhooks").on_queue("payments")` on `QueuedJob` to override the native job defaults, or implement a dispatcher that uses Laravel's pending dispatch builder directly.
 
 Use database constraints and transactions for idempotent business updates. Webhook providers and queues can deliver an event more than once; a profile lookup alone cannot make duplicate processing atomic.

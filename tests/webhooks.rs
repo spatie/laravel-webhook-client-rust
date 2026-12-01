@@ -19,6 +19,10 @@ fn app() -> Application {
             providers.add(service_provider());
         })
         .with_config(|config, _| {
+            config.queue.add_connection(
+                "webhooks",
+                laravel::config::queue::ConnectionConfig::Discard,
+            );
             config.database.default = "test".into();
             let mut connection = ConnectionConfig::new("sqlite::memory:");
             connection.max_connections = 1;
@@ -78,7 +82,7 @@ async fn persists_selected_headers_payload_attachments_and_dispatches() {
                     r#"{"amount":42,"attachments":"ordinary-input"}"#,
                     Some("f11ef3c8844d043fd2f74675a46e6eebb8dc5d4c36ce7394ddbeede270550284"),
                 ),
-                &[attachment.clone()],
+                std::slice::from_ref(&attachment),
             )
             .await
             .unwrap();
@@ -262,12 +266,109 @@ async fn custom_model_type_is_passed_to_custom_job_without_conversion() {
         CustomModel,
         CustomJob(recorded.clone()),
     );
-    processor
+    let response = processor
         .process(request(
             "{}",
             Some("77325902caca812dc259733aacd046b73817372c777b8d95b402647474516e13"),
         ))
         .await
         .unwrap();
+    assert_eq!(response.into_http().status(), 200);
     assert_eq!(*recorded.lock().unwrap(), Some("tenant-a".into()));
+}
+
+#[derive(laravel::queue::Queueable)]
+struct NativeJob {
+    id: i64,
+}
+#[laravel::queue::job(name = "webhook-client-test")]
+impl NativeJob {
+    async fn handle(self) {}
+}
+
+#[tokio::test]
+async fn dispatches_native_job_with_selected_queue_and_connection() {
+    app()
+        .scope(async || {
+            let queue = laravel::queue::fake();
+            QueuedJob::new(|id| NativeJob { id })
+                .on_connection("webhooks")
+                .on_queue("payments")
+                .dispatch(42)
+                .await
+                .unwrap();
+            queue.assert_pushed_where::<NativeJob>(|job| {
+                job.id == 42 && job.queue() == "payments" && job.connection() == "webhooks"
+            });
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn pruning_respects_retention_and_can_be_disabled() {
+    let app = app();
+    app.command("migrate --force --no-interaction")
+        .await
+        .assert_successful();
+    app.scope(async || {
+        let mut request = request("{}", None);
+        request.load_input().await.unwrap();
+        let call = DatabaseWebhookCallModel
+            .store_webhook(&WebhookConfig::new("old", "secret"), &request, &[])
+            .await
+            .unwrap();
+        db::table("webhook_calls")
+            .filter(db::col("id").eq(call.id))
+            .update(db::values! { created_at: "2000-01-01 00:00:00.000000" })
+            .await
+            .unwrap();
+        DatabaseWebhookCallModel
+            .store_webhook(&WebhookConfig::new("recent", "secret"), &request, &[])
+            .await
+            .unwrap();
+        assert_eq!(WebhookCall::prune(None).await.unwrap(), 0);
+    })
+    .await;
+    app.command("webhook-client:prune")
+        .await
+        .assert_successful();
+    app.scope(async || {
+        let calls = db::table("webhook_calls")
+            .get::<WebhookCall>()
+            .await
+            .unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].name, "recent");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn signature_is_bound_to_original_bytes_and_secret() {
+    let config = WebhookConfig::new("payments", "secret");
+    for (body, secret) in [("{ }", "secret"), ("{}", "different-secret")] {
+        let mut request = request(
+            body,
+            Some("77325902caca812dc259733aacd046b73817372c777b8d95b402647474516e13"),
+        );
+        request.load_input().await.unwrap();
+        let changed = WebhookConfig::new("payments", secret);
+        assert!(
+            !config
+                .signature_validator
+                .is_valid(&request, &changed)
+                .unwrap()
+        );
+    }
+    let mut request = request(
+        "{}",
+        Some("77325902caca812dc259733aacd046b73817372c777b8d95b402647474516e13"),
+    );
+    request.load_input().await.unwrap();
+    assert!(matches!(
+        config
+            .signature_validator
+            .is_valid(&request, &WebhookConfig::new("payments", "")),
+        Err(Error::SigningSecretNotSet)
+    ));
 }

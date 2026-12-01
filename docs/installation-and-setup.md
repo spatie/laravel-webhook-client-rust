@@ -3,7 +3,7 @@ title: Installation and setup
 weight: 3
 ---
 
-Requires Rust 1.99 or newer and Laravel Rust 0.1.0. Choose your application's database driver with `database-sqlite`, `database-postgres`, or `database-mysql`.
+Requires Rust 1.99 or newer and Laravel Rust 0.1.0. SQLite is enabled by default. For another database, disable default features and enable `database-postgres` or `database-mysql`. The framework requires at least one database driver.
 
 ```sh
 cargo add spatie-laravel-webhook-client --features database-sqlite
