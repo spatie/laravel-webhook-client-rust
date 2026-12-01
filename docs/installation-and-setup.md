@@ -1,25 +1,43 @@
 ---
-title: Installation
+title: Installation and setup
 weight: 3
 ---
 
-Requires Rust 1.99+ and `laravel-rust =0.1.0` from crates.io. The public `spatie/laravel-package-tools-rust` Git dependency is pinned to a reviewed commit. Registry publication is disabled.
+Requires Rust 1.99 or newer and Laravel Rust 0.1.0. Choose your application's database driver with `database-sqlite`, `database-postgres`, or `database-mysql`.
 
-For local development:
-
-```toml
-[dependencies]
-{{crate_name}} = { path = "../{{repository}}" }
-laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false }
+```sh
+cargo add spatie-laravel-webhook-client --features database-sqlite
 ```
 
-For a different repository, use a Git dependency with a reviewed revision:
+## Configuring the package
 
-```toml
-[dependencies]
-{{crate_name}} = { git = "https://github.com/{{owner}}/{{repository}}", rev = "<reviewed-commit>" }
+The package uses `spatie-laravel-package-tools` from crates.io. Register its native service provider to add typed configuration, the database migration and package commands. Application configuration overrides package defaults.
+
+```rust
+# #[tokio::main]
+# async fn main() {
+use laravel::{Application, config::Env};
+use spatie_laravel_webhook_client::{Config, service_provider};
+
+let app = Application::configure()
+    .replace_env(Env::default())
+    .with_providers(|providers| { providers.add(service_provider()); })
+    .with_config(|config, _| {
+        config.set(Config { delete_after_days: Some(14), ..Config::default() });
+    })
+    .create();
+# assert_eq!(app.config().section::<Config>().delete_after_days, Some(14));
+# }
 ```
 
-The template's dependencies are public, so local development and CI need no GitHub token. If your package later adds private Git dependencies, authenticate through your normal Git credential manager. CI optionally uses the repository Actions secret `SPATIE_GITHUB_TOKEN` when set. Template secrets are not copied into generated repositories, and pull requests from forks do not receive secrets. Never include a token in a dependency URL or commit it in Cargo.lock.
+Real applications can use their normal environment loading instead of `replace_env`. Load signing secrets from your environment or secret manager, not source control. Debug output redacts the signing secret.
 
-Register the provider explicitly as shown in [usage](usage.md). No discovery mechanism or database driver is enabled by this template.
+## Preparing the database
+
+Run the application's `migrate` command after registering the provider. Registration never executes migrations. The migration creates `webhook_calls` with endpoint name, full URL, selected headers, payload, attachments, exception details, and timestamps. Configure a custom storage model if you need another table or extra columns.
+
+## Taking care of routing
+
+Register a normal Laravel route whose handler calls `WebhookProcessor::process`. Use an API route, or explicitly exclude only the webhook endpoint from CSRF checks. A signature is not a CSRF token. Keep request-size limits enabled.
+
+See [usage](usage.md) for the complete handler and queue job.

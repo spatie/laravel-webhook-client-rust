@@ -1,24 +1,36 @@
 #![doc = include_str!("../README.md")]
 
+mod attachment;
+mod command;
+mod config;
+mod error;
+mod job;
+mod model;
+mod processor;
+mod profile;
+mod response;
+mod signature;
+
+pub use attachment::Attachment;
+pub use command::PruneWebhookCalls;
+pub use config::{Config, StoreHeaders, WebhookConfig, WebhookConfigRepository};
+pub use error::Error;
+pub use job::{ProcessWebhookJob, QueuedJob};
+pub use model::{DatabaseWebhookCallModel, WebhookCall, WebhookCallModel};
+pub use processor::{InvalidWebhookSignatureEvent, WebhookProcessor};
+pub use profile::{ProcessEverythingWebhookProfile, WebhookProfile};
+pub use response::{DefaultRespondsTo, RespondsToWebhook};
+pub use signature::{DefaultSignatureValidator, SignatureValidator};
+
 use laravel::foundation::ServiceProvider;
 use spatie_package_tools::Package;
 
-/// Package settings that applications can override during configuration.
-#[derive(Clone, Debug)]
-pub struct Config {
-    /// Whether the package is enabled.
-    pub enabled: bool,
-}
-
-impl Default for Config {
-    fn default() -> Self {
-        Self { enabled: true }
-    }
-}
-
-/// Register the package's defaults with the application.
+/// Register configuration and the webhook calls migration, without running it.
 pub fn service_provider() -> impl ServiceProvider {
-    Package::new("{{package_name}}").config_defaults(Config::default())
+    Package::new("webhook-client")
+        .config_defaults(Config::default())
+        .migrations(laravel::db::migrations!("database/migrations"))
+        .command::<PruneWebhookCalls>()
 }
 
 #[cfg(doctest)]

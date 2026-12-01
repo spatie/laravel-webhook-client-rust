@@ -3,8 +3,8 @@ title: Introduction
 weight: 1
 ---
 
-{{description}}
+This package receives webhooks in Laravel Rust. It authenticates each request, lets a profile decide whether to process it, stores accepted calls, and dispatches your job through Laravel's queue.
 
-This package registers its defaults through `spatie-laravel-package-tools` and the native Laravel provider lifecycle. Applications register the provider explicitly and can override its typed settings.
+The default validator checks a hexadecimal HMAC-SHA256 signature over the original body. Your application controls the signature validator, webhook profile, response, storage model and processing job. Several endpoints can use different policies and secrets.
 
-Continue with [installation](installation-and-setup.md) and [usage](usage.md).
+Start with [installation and setup](installation-and-setup.md), then [usage](usage.md). See [customizing the package](customizing-the-package.md) for each extension point.

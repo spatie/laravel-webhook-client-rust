@@ -1,28 +1,45 @@
 [package]
-name = {{crate_name_quoted}}
+name = "spatie-laravel-webhook-client"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
-authors = [{{author_quoted}}]
-description = {{description_quoted}}
+authors = ["Freek Van der Herten <freek@spatie.be>"]
+description = "Receive webhooks in Laravel Rust"
 license = "MIT"
-repository = "https://github.com/{{owner}}/{{repository}}"
-documentation = "https://github.com/{{owner}}/{{repository}}/tree/main/docs"
+repository = "https://github.com/spatie/laravel-webhook-client-rust"
+documentation = "https://spatie.be/docs/laravel-webhook-client-rust/v1/introduction"
 readme = "README.md"
 keywords = ["spatie"]
 categories = ["development-tools"]
-publish = false
-include = ["/src/", "/tests/*.rs", "/build.rs", "/docs/", "/README.md", "/LICENSE.md", "/CHANGELOG.md", "/CONTRIBUTING.md", "/SECURITY.md", "/Cargo.lock"]
+include = ["/src/", "/database/", "/tests/*.rs", "/build.rs", "/docs/", "/README.md", "/LICENSE.md", "/CHANGELOG.md", "/CONTRIBUTING.md", "/SECURITY.md", "/Cargo.lock"]
 
 [lib]
-name = "{{crate_import}}"
+name = "spatie_laravel_webhook_client"
 
 [dependencies]
 laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false }
-spatie-laravel-package-tools = { git = "https://github.com/spatie/laravel-package-tools-rust", rev = "f5a00d0986f79b9270a9269739f67baa942b23e1" }
+spatie-laravel-package-tools = { version = "0.1.0", features = ["database"] }
+async-trait = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+hmac = "0.12"
+sha2 = "0.10"
+hex = "0.4"
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive"] }
+
+[features]
+default = ["database-sqlite"]
+database-sqlite = ["laravel/database-sqlite"]
+database-postgres = ["laravel/database-postgres"]
+database-mysql = ["laravel/database-mysql"]
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+axum = { version = "0.8", default-features = false }
+http = "1"
 
 [lints.rust]
 unsafe_code = "forbid"

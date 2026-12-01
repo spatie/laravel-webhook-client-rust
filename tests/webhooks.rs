@@ -1,0 +1,273 @@
+//! Public webhook pipeline contracts against Laravel and SQLite.
+use async_trait::async_trait;
+use axum::body::Body;
+use laravel::{
+    Application,
+    config::{Env, database::ConnectionConfig},
+    db,
+    http::{Json, Request, Response},
+    testing::MakesConsoleRequests,
+};
+use serde_json::{Value, json};
+use spatie_laravel_webhook_client::*;
+use std::sync::{Arc, Mutex};
+
+fn app() -> Application {
+    Application::configure()
+        .replace_env(Env::default())
+        .with_providers(|providers| {
+            providers.add(service_provider());
+        })
+        .with_config(|config, _| {
+            config.database.default = "test".into();
+            let mut connection = ConnectionConfig::new("sqlite::memory:");
+            connection.max_connections = 1;
+            config
+                .database
+                .connections
+                .insert("test".into(), connection);
+        })
+        .create()
+}
+
+fn request(body: &str, signature: Option<&str>) -> Request {
+    let mut builder = http::Request::builder()
+        .method("POST")
+        .uri("https://example.com/hooks?source=payments")
+        .header("content-type", "application/json")
+        .header("x-event", "first")
+        .header("x-event", "second")
+        .header("authorization", "not-for-storage");
+    if let Some(signature) = signature {
+        builder = builder.header("Signature", signature);
+    }
+    Request::from_http(builder.body(Body::from(body.to_owned())).unwrap())
+}
+
+#[derive(Clone, Default)]
+struct Collect(Arc<Mutex<Vec<WebhookCall>>>);
+#[async_trait]
+impl ProcessWebhookJob<WebhookCall> for Collect {
+    async fn dispatch(&self, call: WebhookCall) -> Result<(), Error> {
+        self.0.lock().unwrap().push(call);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn persists_selected_headers_payload_attachments_and_dispatches() {
+    let app = app();
+    app.command("migrate --force --no-interaction")
+        .await
+        .assert_successful();
+    app.scope(async || {
+        let mut config = WebhookConfig::new("payments", "secret");
+        config.store_headers = StoreHeaders::Only(vec!["X-EVENT".into()]);
+        let jobs = Collect::default();
+        let processor = WebhookProcessor::new(config, DatabaseWebhookCallModel, jobs.clone());
+        let attachment = Attachment {
+            original_name: "receipt.txt".into(),
+            mime_type: Some("text/plain".into()),
+            size: 3,
+            content: "YWJj".into(),
+        };
+        // Literal signature generated independently with Python's hmac over these exact bytes.
+        let response = processor
+            .process_with_attachments(
+                request(
+                    r#"{"amount":42,"attachments":"ordinary-input"}"#,
+                    Some("f11ef3c8844d043fd2f74675a46e6eebb8dc5d4c36ce7394ddbeede270550284"),
+                ),
+                &[attachment.clone()],
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.into_http().status(), 200);
+        let call = WebhookCall::find(1).await.unwrap().unwrap();
+        assert_eq!(call.name, "payments");
+        assert_eq!(call.url, "https://example.com/hooks?source=payments");
+        assert_eq!(
+            call.payload,
+            json!({"amount":42,"attachments":"ordinary-input"})
+        );
+        assert_eq!(call.header("X-Event").unwrap(), ["first", "second"]);
+        assert_eq!(call.headers.len(), 1);
+        assert_eq!(call.attachments, Some(vec![attachment]));
+        assert_eq!(jobs.0.lock().unwrap()[0].id, call.id);
+        assert!(call.exception.is_none());
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn invalid_signatures_emit_event_without_storing_or_dispatching() {
+    let app = app();
+    app.command("migrate --force --no-interaction")
+        .await
+        .assert_successful();
+    app.scope(async || {
+        let events = laravel::event::fake().only::<InvalidWebhookSignatureEvent>();
+        let jobs = Collect::default();
+        let processor = WebhookProcessor::new(
+            WebhookConfig::new("payments", "secret"),
+            DatabaseWebhookCallModel,
+            jobs.clone(),
+        );
+        for signature in [
+            None,
+            Some("invalid"),
+            Some("0000000000000000000000000000000000000000000000000000000000000000"),
+        ] {
+            assert!(matches!(
+                processor.process(request("{}", signature)).await,
+                Err(Error::InvalidWebhookSignature)
+            ));
+        }
+        assert_eq!(events.dispatched::<InvalidWebhookSignatureEvent>().len(), 3);
+        assert_eq!(db::table("webhook_calls").count().await.unwrap(), 0);
+        assert!(jobs.0.lock().unwrap().is_empty());
+    })
+    .await;
+}
+
+struct Ignore;
+#[async_trait]
+impl WebhookProfile for Ignore {
+    async fn should_process(&self, _: &Request) -> Result<bool, Error> {
+        assert_eq!(db::table("webhook_calls").count().await?, 0);
+        Ok(false)
+    }
+}
+struct Accepted;
+impl RespondsToWebhook for Accepted {
+    fn respond_to_valid_webhook(&self, _: &Request, _: &WebhookConfig) -> Result<Response, Error> {
+        Ok(Response::new(Json(json!({"accepted":true}))).with_status(202))
+    }
+}
+
+#[tokio::test]
+async fn async_profile_can_skip_storage_and_use_custom_response() {
+    let app = app();
+    app.command("migrate --force --no-interaction")
+        .await
+        .assert_successful();
+    app.scope(async || {
+        let mut config = WebhookConfig::new("payments", "secret");
+        config.webhook_profile = Arc::new(Ignore);
+        config.webhook_response = Arc::new(Accepted);
+        let processor = WebhookProcessor::new(config, DatabaseWebhookCallModel, Collect::default());
+        let response = processor
+            .process(request(
+                "{}",
+                Some("77325902caca812dc259733aacd046b73817372c777b8d95b402647474516e13"),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.into_http().status(), 202);
+        assert_eq!(db::table("webhook_calls").count().await.unwrap(), 0);
+    })
+    .await;
+}
+
+struct Fail;
+#[async_trait]
+impl ProcessWebhookJob<WebhookCall> for Fail {
+    async fn dispatch(&self, _: WebhookCall) -> Result<(), Error> {
+        Err(Error::Custom("queue unavailable".into()))
+    }
+}
+
+#[tokio::test]
+async fn dispatch_failure_is_persisted_and_successful_retry_clears_it() {
+    let app = app();
+    app.command("migrate --force --no-interaction")
+        .await
+        .assert_successful();
+    app.scope(async || {
+        let config = WebhookConfig::new("payments", "secret");
+        let processor = WebhookProcessor::new(config.clone(), DatabaseWebhookCallModel, Fail);
+        assert!(
+            processor
+                .process(request(
+                    "{}",
+                    Some("77325902caca812dc259733aacd046b73817372c777b8d95b402647474516e13")
+                ))
+                .await
+                .is_err()
+        );
+        let mut call = WebhookCall::find(1).await.unwrap().unwrap();
+        assert_eq!(
+            call.exception.as_ref().unwrap()["message"],
+            "queue unavailable"
+        );
+        WebhookProcessor::new(config, DatabaseWebhookCallModel, Collect::default())
+            .dispatch(&mut call)
+            .await
+            .unwrap();
+        assert!(
+            WebhookCall::find(1)
+                .await
+                .unwrap()
+                .unwrap()
+                .exception
+                .is_none()
+        );
+    })
+    .await;
+}
+
+#[derive(Clone)]
+struct CustomCall {
+    tenant: String,
+    exception: Option<Value>,
+}
+struct CustomModel;
+#[async_trait]
+impl WebhookCallModel for CustomModel {
+    type Call = CustomCall;
+    async fn store_webhook(
+        &self,
+        config: &WebhookConfig,
+        _: &Request,
+        _: &[Attachment],
+    ) -> Result<CustomCall, Error> {
+        Ok(CustomCall {
+            tenant: config.name.clone(),
+            exception: None,
+        })
+    }
+    async fn save_exception(
+        &self,
+        call: &mut CustomCall,
+        exception: Option<Value>,
+    ) -> Result<(), Error> {
+        call.exception = exception;
+        Ok(())
+    }
+}
+struct CustomJob(Arc<Mutex<Option<String>>>);
+#[async_trait]
+impl ProcessWebhookJob<CustomCall> for CustomJob {
+    async fn dispatch(&self, call: CustomCall) -> Result<(), Error> {
+        *self.0.lock().unwrap() = Some(call.tenant);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn custom_model_type_is_passed_to_custom_job_without_conversion() {
+    let recorded = Arc::new(Mutex::new(None));
+    let processor = WebhookProcessor::new(
+        WebhookConfig::new("tenant-a", "secret"),
+        CustomModel,
+        CustomJob(recorded.clone()),
+    );
+    processor
+        .process(request(
+            "{}",
+            Some("77325902caca812dc259733aacd046b73817372c777b8d95b402647474516e13"),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(*recorded.lock().unwrap(), Some("tenant-a".into()));
+}

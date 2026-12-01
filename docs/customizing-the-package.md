@@ -1,0 +1,49 @@
+---
+title: Customizing the package
+weight: 5
+---
+
+## Creating your own signature validator
+
+Implement `SignatureValidator` and assign it to `config.signature_validator`. The validator receives the original Laravel request and the endpoint configuration. Return `Ok(false)` for invalid credentials, and an error for operational failures.
+
+```rust
+use laravel::http::Request;
+use spatie_laravel_webhook_client::{Error, SignatureValidator, WebhookConfig};
+
+struct MyValidator;
+impl SignatureValidator for MyValidator {
+    fn is_valid(&self, request: &Request, config: &WebhookConfig) -> Result<bool, Error> {
+        // Replace with your sender's constant-time signature verification.
+        spatie_laravel_webhook_client::DefaultSignatureValidator.is_valid(request, config)
+    }
+}
+let mut config = WebhookConfig::new("payments", "secret");
+config.signature_validator = std::sync::Arc::new(MyValidator);
+```
+
+## Creating your own webhook profile
+
+Implement `WebhookProfile::should_process(&self, &Request) -> Result<bool, Error>`. A profile can read the payload with `request.json` or `request.parse` and decide which event types to process. Assign it to `config.webhook_profile`. Authenticate in the signature validator; the profile decides whether to do work after authentication.
+
+## Creating your own webhook response
+
+Implement `RespondsToWebhook::respond_to_valid_webhook(&self, &Request, &WebhookConfig) -> Result<Response, Error>` and assign it to `config.webhook_response`. Return Laravel's native `Response`, including your status, body and headers. The response applies both to processed calls and profile-ignored calls. Errors bypass it.
+
+## Using your own WebhookCall model
+
+Implement `WebhookCallModel` for your storage type. Its associated `Call` can be your own Laravel model, including extra columns and methods. It does not have to be the package's `WebhookCall`.
+
+- `store_webhook` receives the request, endpoint settings and attachments. It owns payload extraction, header selection and persistence.
+- `save_exception` persists or clears dispatch errors on your call type.
+- `Call` is passed unchanged to `ProcessWebhookJob<Call>`.
+
+Pass your model to `WebhookProcessor::new`. Implement your own pruning alongside your storage model. The supplied migration and pruning command apply only to the default `webhook_calls` table.
+
+The default `DatabaseWebhookCallModel` uses Laravel's database connection and query builder. Read stored calls with `WebhookCall::find` or `laravel::db::table("webhook_calls").get::<WebhookCall>()`. Header names are case-insensitive; repeated values remain separate. `StoreHeaders::None` is the default, `Only(vec![...])` selects names, and `All` retains every header. Avoid persisting authorization credentials unnecessarily.
+
+## Creating your own ProcessWebhookJob
+
+Implement the async `ProcessWebhookJob<YourCall>` trait with `async_trait`, or wrap a function that creates your native Laravel job in `QueuedJob`. The trait's `dispatch` method enqueues work; it is not a replacement worker loop. Your job controls business logic, retry limits, timeouts, middleware, connection and queue selection. A dispatcher can call the native pending dispatch builder to select a connection or queue.
+
+Use database constraints and transactions for idempotent business updates. Webhook providers and queues can deliver an event more than once; a profile lookup alone cannot make duplicate processing atomic.
