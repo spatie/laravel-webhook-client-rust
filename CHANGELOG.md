@@ -2,6 +2,11 @@
 
 All notable changes to `spatie-laravel-webhook-client` will be documented in this file.
 
+## 0.1.3
+
+- Add `service_provider().without_migrations()` through Package Tools 0.1.5 without changing public configuration structs. Auto-registration remains enabled by default.
+- Keep configuration and commands when applications own `webhook_calls`. Opting out skips all bundled migrations, including future additions; applications must supply missing schema.
+
 ## 0.1.2 - Unreleased
 
 - Allow Laravel Rust and package-tools releases below 1.0 while retaining the existing minimum versions.

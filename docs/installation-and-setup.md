@@ -38,6 +38,12 @@ Real applications can use their normal environment loading instead of `replace_e
 
 Run the application's `migrate` command after registering the provider. Registration never executes migrations. The migration creates `webhook_calls` with endpoint name, full URL, selected headers, payload, attachments, exception details, and timestamps. Configure a custom storage model if you need another table or extra columns.
 
+If the application owns the schema, register `service_provider().without_migrations()`.
+This skips all bundled migrations, including future additions, but keeps configuration and
+commands. Auto-registration stays enabled by default. Rust embeds migrations rather than
+publishing PHP files. The application must supply any missing tables and columns;
+opting out does not validate or upgrade an existing schema.
+
 ## Taking care of routing
 
 Register a normal Laravel route whose handler calls `WebhookProcessor::process`. Use an API route, or explicitly exclude only the webhook endpoint from CSRF checks. A signature is not a CSRF token. Keep request-size limits enabled.

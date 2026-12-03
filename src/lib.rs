@@ -22,11 +22,11 @@ pub use profile::{ProcessEverythingWebhookProfile, WebhookProfile};
 pub use response::{DefaultRespondsTo, RespondsToWebhook};
 pub use signature::{DefaultSignatureValidator, SignatureValidator};
 
-use laravel::foundation::ServiceProvider;
 use spatie_package_tools::Package;
 
 /// Register configuration and the webhook calls migration, without running it.
-pub fn service_provider() -> impl ServiceProvider {
+/// Call `.without_migrations()` when the application owns the schema.
+pub fn service_provider() -> Package {
     Package::new("webhook-client")
         .config_defaults(Config::default())
         .migrations(laravel::db::migrations!("database/migrations"))
