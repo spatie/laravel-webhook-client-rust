@@ -29,7 +29,7 @@ use spatie_package_tools::Package;
 pub fn service_provider() -> Package {
     Package::new("webhook-client")
         .config_defaults(Config::default())
-        .migrations(laravel::db::migrations!("database/migrations"))
+        .migrations(spatie_package_tools::migrations!("database/migrations"))
         .command::<PruneWebhookCalls>()
 }
 
