@@ -3,7 +3,7 @@ title: Installation and setup
 weight: 3
 ---
 
-Requires Rust 1.99 or newer and Laravel Rust 0.1.0. No database driver is enabled by default. Enable `database-sqlite`, `database-postgres` or `database-mysql`, matching your application. You may instead enable the driver directly on your application's Laravel dependency; Cargo unifies those features.
+Requires Rust 1.99 or newer and Laravel Rust 0.3.0 or newer. Version 0.1.6 uses Laravel Rust 0.3's concrete transaction type; applications staying on Laravel Rust 0.1 or 0.2 must use Webhook Client 0.1.5 or earlier. No database driver is enabled by default. Enable `database-sqlite`, `database-postgres` or `database-mysql`, matching your application. You may instead enable the driver directly on your application's Laravel dependency; Cargo unifies those features.
 
 ```sh
 cargo add spatie-laravel-webhook-client --features database-sqlite
