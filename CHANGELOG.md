@@ -2,6 +2,11 @@
 
 All notable changes to `spatie-laravel-webhook-client` will be documented in this file.
 
+## 0.1.6 - 2026-12-09
+
+- Support Laravel Rust 0.3 migrations and require Package Tools 0.1.8.
+- Require Laravel Rust 0.3 or later and update yanked lockfile dependencies.
+
 ## 0.1.5 - 2026-12-07
 
 - Require serde_json 1.0.157 or later to address RUSTSEC-2026-0649 and RUSTSEC-2026-0650.
