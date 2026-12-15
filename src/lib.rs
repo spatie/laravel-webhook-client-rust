@@ -16,7 +16,7 @@ pub use command::PruneWebhookCalls;
 pub use config::{Config, StoreHeaders, WebhookConfig, WebhookConfigRepository};
 pub use error::Error;
 pub use job::{ProcessWebhookJob, QueuedJob};
-pub use model::{DatabaseWebhookCallModel, WebhookCall, WebhookCallModel};
+pub use model::{DatabaseWebhookCallModel, WebhookCall, WebhookCallLookup, WebhookCallModel};
 pub use processor::{InvalidWebhookSignatureEvent, WebhookProcessor};
 pub use profile::{ProcessEverythingWebhookProfile, WebhookProfile};
 pub use response::{DefaultRespondsTo, RespondsToWebhook};
