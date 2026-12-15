@@ -61,9 +61,17 @@ impl WebhookCall {
     }
 }
 
-/// Replace the storage model, payload extraction, table, and exception persistence together.
+/// Query the same storage that receives incoming webhook calls.
 #[async_trait]
-pub trait WebhookCallModel: Send + Sync {
+pub trait WebhookCallLookup: Send + Sync {
+    /// Match a webhook name and a string field in its stored JSON payload.
+    /// `payload_key` is relative to the payload, for example `id`.
+    async fn exists(&self, name: &str, payload_key: &str, value: &str) -> Result<bool, Error>;
+}
+
+/// Replace storage, duplicate lookups, payload extraction, and exception persistence together.
+#[async_trait]
+pub trait WebhookCallModel: WebhookCallLookup {
     /// An application's own model, passed unchanged to its job dispatcher.
     type Call: Clone + Send + Sync + 'static;
     /// Persist an authenticated request before dispatching it.
@@ -84,6 +92,17 @@ pub trait WebhookCallModel: Send + Sync {
 /// Default persistent storage using Laravel's configured database connection.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DatabaseWebhookCallModel;
+
+#[async_trait]
+impl WebhookCallLookup for DatabaseWebhookCallModel {
+    async fn exists(&self, name: &str, payload_key: &str, value: &str) -> Result<bool, Error> {
+        Ok(db::table("webhook_calls")
+            .filter(db::col("name").eq(name))
+            .filter(db::col(format!("payload->{payload_key}")).eq(value))
+            .exists()
+            .await?)
+    }
+}
 
 #[async_trait]
 impl WebhookCallModel for DatabaseWebhookCallModel {

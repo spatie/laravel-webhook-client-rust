@@ -132,7 +132,7 @@ async fn invalid_signatures_emit_event_without_storing_or_dispatching() {
 struct Ignore;
 #[async_trait]
 impl WebhookProfile for Ignore {
-    async fn should_process(&self, _: &Request) -> Result<bool, Error> {
+    async fn should_process(&self, _: &Request, _: &dyn WebhookCallLookup) -> Result<bool, Error> {
         assert_eq!(db::table("webhook_calls").count().await?, 0);
         Ok(false)
     }
@@ -216,22 +216,38 @@ async fn dispatch_failure_is_persisted_and_successful_retry_clears_it() {
 #[derive(Clone)]
 struct CustomCall {
     tenant: String,
+    payload: Value,
     exception: Option<Value>,
 }
-struct CustomModel;
+#[derive(Default)]
+struct CustomModel(Mutex<Vec<CustomCall>>);
+#[async_trait]
+impl WebhookCallLookup for CustomModel {
+    async fn exists(&self, name: &str, payload_key: &str, value: &str) -> Result<bool, Error> {
+        Ok(self
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|call| call.tenant == name && call.payload[payload_key].as_str() == Some(value)))
+    }
+}
 #[async_trait]
 impl WebhookCallModel for CustomModel {
     type Call = CustomCall;
     async fn store_webhook(
         &self,
         config: &WebhookConfig,
-        _: &Request,
+        request: &Request,
         _: &[Attachment],
     ) -> Result<CustomCall, Error> {
-        Ok(CustomCall {
+        let call = CustomCall {
             tenant: config.name.clone(),
+            payload: request.parse()?,
             exception: None,
-        })
+        };
+        self.0.lock().unwrap().push(call.clone());
+        Ok(call)
     }
     async fn save_exception(
         &self,
@@ -256,7 +272,7 @@ async fn custom_model_type_is_passed_to_custom_job_without_conversion() {
     let recorded = Arc::new(Mutex::new(None));
     let processor = WebhookProcessor::new(
         WebhookConfig::new("tenant-a", "secret"),
-        CustomModel,
+        CustomModel::default(),
         CustomJob(recorded.clone()),
     );
     let response = processor
@@ -268,6 +284,87 @@ async fn custom_model_type_is_passed_to_custom_job_without_conversion() {
         .unwrap();
     assert_eq!(response.into_http().status(), 200);
     assert_eq!(*recorded.lock().unwrap(), Some("tenant-a".into()));
+}
+
+struct OnlyNew;
+#[async_trait]
+impl WebhookProfile for OnlyNew {
+    async fn should_process(
+        &self,
+        request: &Request,
+        store: &dyn WebhookCallLookup,
+    ) -> Result<bool, Error> {
+        let payload: Value = request.parse()?;
+        Ok(!store
+            .exists("tenant-a", "id", payload["id"].as_str().unwrap())
+            .await?)
+    }
+}
+
+#[tokio::test]
+async fn profiles_query_the_selected_store_without_a_default_database() {
+    let mut config = WebhookConfig::new("tenant-a", "secret");
+    config.webhook_profile = Arc::new(OnlyNew);
+    let processor = WebhookProcessor::new(
+        config,
+        CustomModel::default(),
+        CustomJob(Arc::new(Mutex::new(None))),
+    );
+    for (body, signature) in [
+        (
+            r#"{"id":"evt_one"}"#,
+            "a8ce0cc75e10f0ced3a7ea5f862e1a869813424219aad755b977aa659071fff2",
+        ),
+        (
+            r#"{"id":"evt_one"}"#,
+            "a8ce0cc75e10f0ced3a7ea5f862e1a869813424219aad755b977aa659071fff2",
+        ),
+        (
+            r#"{"id":"evt_two"}"#,
+            "7bf93f8d8d65b9395714af123ddba8ee68ca89503bbeba398eab692d8fbdbfa1",
+        ),
+    ] {
+        let response = processor
+            .process(request(body, Some(signature)))
+            .await
+            .unwrap();
+        assert_eq!(response.into_http().status(), 200);
+    }
+    let calls = processor.model.0.lock().unwrap();
+    assert_eq!(
+        calls
+            .iter()
+            .map(|call| call.payload["id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["evt_one", "evt_two"]
+    );
+}
+
+#[laravel::test(app = app)]
+async fn stored_payload_lookup_matches_name_key_and_value(_: Application) {
+    let mut request = request(r#"{"id":"evt_one","other":"evt_two"}"#, None);
+    request.load_input().await.unwrap();
+    DatabaseWebhookCallModel
+        .store_webhook(&WebhookConfig::new("payments", "secret"), &request, &[])
+        .await
+        .unwrap();
+
+    for (name, key, value, expected) in [
+        ("payments", "id", "evt_one", true),
+        ("other-provider", "id", "evt_one", false),
+        ("payments", "id", "evt_two", false),
+        ("payments", "other", "evt_two", true),
+        ("payments", "missing", "evt_one", false),
+    ] {
+        assert_eq!(
+            DatabaseWebhookCallModel
+                .exists(name, key, value)
+                .await
+                .unwrap(),
+            expected,
+            "{name}/{key}/{value}",
+        );
+    }
 }
 
 #[derive(laravel::queue::Queueable)]

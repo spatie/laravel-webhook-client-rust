@@ -54,7 +54,12 @@ where
             .await?;
             return Err(Error::InvalidWebhookSignature);
         }
-        if self.config.webhook_profile.should_process(&request).await? {
+        if self
+            .config
+            .webhook_profile
+            .should_process(&request, &self.model)
+            .await?
+        {
             let mut call = self
                 .model
                 .store_webhook(
