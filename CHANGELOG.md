@@ -2,6 +2,10 @@
 
 All notable changes to `spatie-laravel-webhook-client` will be documented in this file.
 
+## 0.1.8 - 2026-12-17
+
+- Support Laravel Rust 0.4 migrations through Package Tools 0.1.9 while retaining Laravel Rust 0.3 support.
+
 ## 0.1.7 - 2026-12-15
 
 - Pass the processor's selected storage lookup to webhook profiles. Custom models must implement `WebhookCallLookup`; custom profiles must accept the lookup parameter.
