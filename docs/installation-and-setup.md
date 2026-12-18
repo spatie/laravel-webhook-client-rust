@@ -15,6 +15,8 @@ When upgrading from 0.1.0 to 0.1.1, explicitly select a driver if your applicati
 
 The package uses `spatie-laravel-package-tools` from crates.io. Register its native service provider to add typed configuration, the database migration and package commands. Application configuration overrides package defaults.
 
+Version 0.1.9 requires Package Tools 0.1.10. The provider returns `Package<spatie_laravel_webhook_client::Config>` so Laravel Rust 0.4 retains it alongside other nested packages. Update explicit `Package` type annotations to include that marker; `.without_migrations()` remains available.
+
 ```rust
 # #[tokio::main]
 # async fn main() {

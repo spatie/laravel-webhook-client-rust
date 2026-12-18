@@ -26,8 +26,8 @@ use spatie_package_tools::Package;
 
 /// Register configuration and the webhook calls migration, without running it.
 /// Call `.without_migrations()` when the application owns the schema.
-pub fn service_provider() -> Package {
-    Package::new("webhook-client")
+pub fn service_provider() -> Package<Config> {
+    Package::<Config>::new("webhook-client")
         .config_defaults(Config::default())
         .migrations(spatie_package_tools::migrations!("database/migrations"))
         .command::<PruneWebhookCalls>()

@@ -2,6 +2,11 @@
 
 All notable changes to `spatie-laravel-webhook-client` will be documented in this file.
 
+## 0.1.9 - 2026-12-18
+
+- Require Package Tools 0.1.10 so nested providers retain Webhook Client alongside other packages.
+- `service_provider()` now returns `Package<Config>`; migration opt-outs remain available.
+
 ## 0.1.8 - 2026-12-17
 
 - Support Laravel Rust 0.4 migrations through Package Tools 0.1.9 while retaining Laravel Rust 0.3 support.
