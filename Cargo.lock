@@ -3361,7 +3361,7 @@ dependencies = [
 
 [[package]]
 name = "spatie-laravel-webhook-client"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "async-trait",
  "axum",
